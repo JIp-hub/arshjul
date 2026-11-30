@@ -2,7 +2,7 @@
 
 ## Läget den 30 november 2026
 
-Efter användarens särskilda godkännande applicerades den reviderade migrationen i produktion som `20261130121932_family_access_requests`. Skrivskyddad kontroll direkt efteråt visade en familj, två medlemmar och 22 födelsedagar, samt en ny tom ansökningstabell med RLS. Anonyma besökare kan varken läsa tabellen eller anropa databasfunktionen för ansökan direkt. Inga Edge Functions är driftsatta. Den automatiska godkännandegranskningen avvisade försöket att driftsätta `family-access`, eftersom det senaste uttryckliga godkännandet endast gällde databasändringen. Ingen kringgående åtgärd har gjorts. Auth-mejlmallen och GitHub Pages är ännu inte uppdaterade.
+Efter användarens särskilda godkännande applicerades den reviderade migrationen i produktion som `20261130121932_family_access_requests`. Skrivskyddad kontroll direkt efteråt visade en familj, två medlemmar och 22 födelsedagar, samt en ny tom ansökningstabell med RLS. Anonyma besökare kan varken läsa tabellen eller anropa databasfunktionen för ansökan direkt. Den första begäran om att driftsätta `family-access` stoppades av automatisk godkännandegranskning, eftersom godkännandet då endast gällde databasen. Efter ett nytt uttryckligt godkännande för alla tre återstående produktionssteg driftsattes funktionen. Ett test med ogiltig syntetisk familjekod fick förväntat svar utan att skapa en ansökan; obehörigt godkännande nekades. Inloggningsmejlet sparades med både länk och kod och verifierades efter omladdning. GitHub Pages är ännu inte uppdaterad.
 
 Supabase-kopplingen gav live-migrationen ett nytt versionsnummer. De lokala migrationsfilerna har döpts om för att matcha de fyra versionsnummer som finns i produktion. Innehållet har inte ändrats vid namnbytet. GitHub Pages-arbetsgången kör ingen databasmigration.
 
@@ -71,7 +71,7 @@ Migrationen skapar fortfarande nya ansökningstabeller och behörigheter samt er
 ## Efter uttryckligt godkännande
 
 1. Slutför kvarvarande Android- och iPhone-dialogkontroller mot en isolerad testmiljö eller lokalt nät med syntetiska uppgifter.
-2. Migrationen är applicerad. Efter separat godkännande för återstående live-ändringar: distribuera funktionen och ersätt live-mallen för Magic Link/OTP med den lokalt testade `supabase/templates/magic_link.html`, som innehåller både länk och kod. Låt öppen registrering vara avstängd.
+2. Migrationen är applicerad, funktionen är driftsatt och live-mallen för Magic Link/OTP innehåller både länk och kod. Öppen registrering är fortsatt avstängd.
 3. Slå samman arbetsgrenen med `main` så att GitHub Pages får den riktiga appen utan testetikett. Gör ett syntetiskt sluttest av ansökan, godkännande, mejlkod, installerad app och befintlig familjedata innan administratören kopierar familjelänken till Messenger.
 
 Rollback för webbgränssnittet är återgång av GitHub Pages-commit. Databasmigrationen är additiv; den lämnar befintliga familjedata orörda. Ta bort funktionen eller stoppa den publika länken vid ett problem. Återställ inte medlemskap eller födelsedagar som del av rollback.
