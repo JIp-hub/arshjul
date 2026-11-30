@@ -5,9 +5,9 @@
 - En familj, två medlemmar varav en administratör, 22 födelsedagar.
 - Familjen har redan en delningskod. Koden ger inte läsbehörighet till familjedata.
 - RLS skyddar familjer, medlemskap, händelser och födelsedagar. Endast befintliga familjemedlemmar kan läsa familjedata; klienter kan inte själva skriva medlemskap.
-- Inga Edge Functions eller Supabase-utvecklingsgrenar fanns vid granskningen.
+- Inga Edge Functions eller Supabase-utvecklingsgrenar fanns vid granskningen. Skrivskyddad kontroll den 29 november visade fortfarande ingen driftsatt Edge Function eller tabell för familjeansökningar. Familjen har fortfarande två medlemmar och 22 födelsedagar.
 - Den publicerade GitHub Pages-arbetsgången körs bara vid push till `main` eller manuellt startad körning. Denna arbetsgren påverkar därför inte sidan.
-- Projektets Auth-inställningar för stängd registrering och SMTP beskrivs av beställaren; tillgängliga läsverktyg exponerar inte live-inställningarna. De måste kontrolleras vid release.
+- Skrivskyddad kontroll i live-dashboarden den 29 november: Free-plan, öppen registrering av, e-postbekräftelse på, e-postinloggning och Magic Link/OTP på, egen SMTP på. Site URL är `https://jip-hub.github.io/arshjul/` och redirect-listan tillåter `https://jip-hub.github.io/arshjul/**`. Den nuvarande Magic Link/OTP-mallen innehåller bara `{{ .ConfirmationURL }}`, inte `{{ .Token }}`; kodinloggning från installerad app kräver att mallen uppdateras vid release. Mejlleverans till riktiga adresser har inte omprovats här.
 
 ## Beslutad design
 
@@ -31,7 +31,7 @@ Godkännande sker i separata Auth-, databas- och e-postanrop. En enda transaktio
 - `supabase test db`: 28 pgTAP-kontroller passerar, inklusive RLS och avskilda ansökningar.
 - `node tests/local-integration.mjs`: stängd registrering, syntetisk admin, ansökan och dubblett, otillåten läsning/beslut, godkännande, Mailpit-kod, separat installerad session, återställning efter omstart, familjedata först efter kodinloggning, avslag och idempotent godkännande passerar.
 - `node --test tests/family-access-workflow.test.mjs`: 6 arbetsflödestester passerar, inklusive fel och återförsök.
-- `node tests/local-mobile-browser.mjs`: Chrome på 390 px mobilbredd visar ingen horisontell rullning; instruktioner, manifest och alla ikoner levereras. Simulerat fristående appläge visar rätt inloggningshjälp och skickar kodinmatningen till Auth. Detta är en webbläsarkontroll, inte en iPhone-simulator.
+- `node tests/local-mobile-browser.mjs`: Chrome på 390 px mobilbredd visar ingen horisontell rullning; instruktioner, manifest och alla ikoner levereras. En vanlig tillfällig Chrome-profil med Pixel 9-profil läser manifestet utan fel och rapporterar inga installationshinder. Android-liknande skärmbredd och simulerat fristående appläge visar korrekt layout, döljer installationshjälpen och skickar kodinmatningen till Auth-klienten. Simulerat iPhone-appläge visar rätt inloggningshjälp och skickar kodinmatningen till Auth-klienten. Detta är webbläsarkontroller, inte fysiska enhetstester.
 - Integrationen upptäckte och rättade två fel: tjänsterollen saknade uttryckliga tabellrättigheter i den striktare lokala konfigurationen, och ett obekräftat Auth-konto kunde inte få OTP när öppen registrering är avstängd.
 
 Den lokala native stacken är experimentell. Testerna behöver CLI 3.4 och tillfälligt installerade Node-bibliotek; de innehåller inga verkliga familjeuppgifter. CLI-utskrift från `stack status` innehåller lokala nycklar och ska aldrig sparas i loggar eller GitHub.
@@ -44,12 +44,18 @@ Den lokala native stacken är experimentell. Testerna behöver CLI 3.4 och tillf
 4. **Familjesäkerhet:** Bekräfta i isolerad miljö med syntetiska adresser att anonym/sökande/vanlig medlem inte kan läsa ansökningskön eller bevilja sig själv åtkomst, att avslagen ansökan inte får data och att godkänd men ännu inte kodinloggad person inte får familjedata.
 5. **Produktionsförberedelse:** Läs av faktiska Auth-inställningar, tillåten GitHub Pages-redirect och e-postmall. Publicera e-postmallen med `{{ .Token }}` tillsammans med kodflödet; utan den kan en installerad iPhone-app inte använda kodinloggningen. Verifiera sedan ett syntetiskt sluttest på publicerad version före delning av familjelänken.
 
-Det fysiska iPhone-testet bekräftade installation, kodinloggning, bibehållen session och syntetiska födelsedagar efter återöppning. Layouten felade vid formuläröppning och direkt efter inloggning: den tidigare fastklistrade rubriken täckte instruktioner, och kvarvarande rullning placerade navigeringen bakom statusfältet. Arbetsgrenen håller nu rubriken i normalt sidflöde, behåller säker toppmarginal och återställer rullningen efter kodinloggning samt när en inloggad hemskärmsapp återupptas med navigation i statusområdet. Ett senare fysiskt omprov visade åter rubriken under navigationen trots att denna ordning inte kan uppstå med den nya DOM- och CSS-positioneringen. Den lokala testservern skickar `Cache-Control: no-store`, men iOS kan ändå återuppta en redan laddad app utan ny nätbegäran. En testetikett, `TEST 26/11 D`, saknades på iPhone även efter att den gamla appen stängts helt; HTTPS-serverns anonyma sidräknare registrerade ingen ny hämtning. Alla tre syntetiska konton i rätt teststack har medlemskap, så meddelandet om väntande familjeåtkomst tyder också på att fel appadress eller en äldre session används. En andra, tydligt namngiven lokal testinstallation med unik manifestidentitet och startadress `/?test-build=D` har förberetts på samma certifikat och testdata. Lokalt mobiltest passerar; fysisk kontroll av den nya ikonen återstår. Android är ännu inte slutverifierat. Inga produktionsändringar eller publiceringar har gjorts.
+### Fysiskt iPhone-omprov 29 november 2026
+
+Den gamla hemskärmsikonen visade inte testetiketten och hämtade inte den uppdaterade lokala sidan. En separat lokal installation, `Årshjulet TEST D`, fick därför en unik manifestidentitet och synlig etikett `TEST 26/11 D`. iPhone hade testrotcertifikatet installerat men full tillit avstängd; efter att full tillit aktiverats öppnade Safari den lokala HTTPS-sidan. Testservern skickar hela den befintliga certifikatkedjan och `Cache-Control: no-store`.
+
+Omprovet från den nya hemskärmsikonen är godkänt för kodformuläret, rubrikens placering, navigeringen, inloggning med syntetisk medlem och återöppning efter att appen stängts helt i appväxlaren. Testetiketten syntes. Sessionen, kalenderposterna och korrekt layout fanns kvar efter återöppning. Den lokala familjen innehåller tre syntetiska medlemmar, två födelsedagar (februari och maj) och två andra testhändelser (december), vilket motsvarade det som visades på iPhone. Inga riktiga familjeuppgifter eller privata e-postadresser finns i testkontona.
+
+Kvar före familjelansering: fysisk Android-installation och återöppning när en Android-telefon finns tillgänglig, eventuella iPhone-dialogers skärmytor, uppdatering av live-mejlmallen med kod efter separat godkännande samt ett separat beslut om övriga produktionsändringar. Androids installationskrav och layout har passerat i Chrome-testet, men ingen fysisk Android-telefon fanns tillgänglig den 29 november. Inga produktionsändringar eller externa publiceringar har gjorts.
 
 ## Efter uttryckligt godkännande
 
-1. Genomför iPhone- och Android-kontrollerna ovan mot en isolerad testmiljö eller lokalt nät med syntetiska uppgifter.
-2. Kontrollera live Auth-inställningar skrivskyddat: öppen registrering av, fungerande SMTP, tillåten redirect och aktuell e-postmall.
-3. Efter separat godkännande för live-ändringar: applicera migrationen, distribuera funktionen, uppdatera Auth-mejlmallen med kod, slå samman arbetsgrenen med `main` och gör ett syntetiskt sluttest före delning i Messenger.
+1. Slutför kvarvarande Android- och iPhone-dialogkontroller mot en isolerad testmiljö eller lokalt nät med syntetiska uppgifter.
+2. Efter separat godkännande för live-ändringar: applicera migrationen, distribuera funktionen och ersätt live-mallen för Magic Link/OTP med den lokalt testade `supabase/templates/magic_link.html`, som innehåller både länk och kod. Låt öppen registrering vara avstängd.
+3. Slå samman arbetsgrenen med `main` så att GitHub Pages får den riktiga appen utan testetikett. Gör ett syntetiskt sluttest av ansökan, godkännande, mejlkod, installerad app och befintlig familjedata innan administratören kopierar familjelänken till Messenger.
 
 Rollback för webbgränssnittet är återgång av GitHub Pages-commit. Databasmigrationen är additiv; den lämnar befintliga familjedata orörda. Ta bort funktionen eller stoppa den publika länken vid ett problem. Återställ inte medlemskap eller födelsedagar som del av rollback.

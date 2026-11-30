@@ -1,14 +1,17 @@
 // Visual/interaction smoke test at phone width. Does not claim to emulate iOS installed mode.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import { resolve, extname } from "node:path";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { resolve, extname, join } from "node:path";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const root = resolve(import.meta.dirname, "..");
 const modules = process.env.ARSHJUL_TEST_MODULES || resolve(root, "node_modules");
-const { chromium } = require(resolve(modules, "playwright-core"));
+const { chromium, devices } = require(resolve(modules, "playwright-core"));
+const chromeExecutable = process.env.ARSHJUL_CHROME_BIN ||
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const mime = { ".html": "text/html", ".js": "text/javascript", ".svg": "image/svg+xml",
   ".png": "image/png", ".webmanifest": "application/manifest+json" };
 const server = createServer(async (request, response) => {
@@ -28,8 +31,7 @@ const server = createServer(async (request, response) => {
 await new Promise((resolve) => server.listen(8765, "127.0.0.1", resolve));
 let browser;
 try {
-  browser = await chromium.launch({ executablePath: process.env.ARSHJUL_CHROME_BIN ||
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  browser = await chromium.launch({ executablePath: chromeExecutable,
     headless: true, args: ["--no-sandbox"] });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 },
     deviceScaleFactor: 3, isMobile: true, hasTouch: true });
@@ -60,6 +62,88 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log("PASS phone-width layout, install instructions, manifest and icon delivery");
+
+  // A persistent Chrome profile avoids the automatic installability failure in private contexts.
+  const androidProfile = await mkdtemp(join(tmpdir(), "arshjul-android-"));
+  let android;
+  try {
+    android = await chromium.launchPersistentContext(androidProfile, {
+      ...devices["Pixel 9"], executablePath: chromeExecutable, headless: true,
+      args: ["--no-sandbox"]
+    });
+    const androidPage = android.pages()[0] || await android.newPage();
+    await androidPage.goto("http://127.0.0.1:8765/", { waitUntil: "networkidle" });
+    assert.ok(await androidPage.evaluate(() => navigator.userAgent.includes("Android")));
+    assert.ok(await androidPage.locator("#installHelp").isVisible());
+    await androidPage.locator("#installHelp summary").click();
+    assert.match(await androidPage.locator("#installHelp").innerText(), /Android.*Chrome/s);
+    assert.ok(await androidPage.evaluate(() =>
+      document.documentElement.scrollWidth <= window.innerWidth));
+    const devtools = await android.newCDPSession(androidPage);
+    const appManifest = await devtools.send("Page.getAppManifest");
+    const installability = await devtools.send("Page.getInstallabilityErrors");
+    assert.ok(appManifest.url, "Android Chrome must load the app manifest");
+    assert.deepEqual(appManifest.errors, [], "Android Chrome must accept the app manifest");
+    assert.deepEqual(installability.installabilityErrors, [],
+      "Android Chrome must report no installation blockers");
+
+    await android.addInitScript(() => {
+      const original = window.matchMedia.bind(window);
+      window.matchMedia = (query) => query === "(display-mode: standalone)"
+        ? { ...original(query), matches: true }
+        : original(query);
+      const emptyQuery = () => ({
+        select() { return this; }, eq() { return this; }, order() { return this; },
+        then(resolve) { resolve({ data: [], error: null }); }
+      });
+      window.supabase = { createClient: () => ({ from: emptyQuery, auth: {
+        getSession: async () => ({ data: { session: null }, error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+        signInWithOtp: async (payload) => { window.__androidOtpSend = payload; return { error: null }; },
+        verifyOtp: async (payload) => { window.__androidOtpVerify = payload;
+          return { data: { session: { user: { id: "android-test-user" }, access_token: "synthetic-token" } },
+            error: null }; }
+      } }) };
+    });
+    const androidStandalone = await android.newPage();
+    await androidStandalone.route("**/supabase-config.js", (route) => route.fulfill({
+      contentType: "text/javascript",
+      body: 'window.ARSHJUL_CONFIG={supabaseUrl:"http://127.0.0.1:54321",supabasePublishableKey:"test-public-key"};'
+    }));
+    await androidStandalone.goto("http://127.0.0.1:8765/", { waitUntil: "networkidle" });
+    assert.equal(await androidStandalone.locator("#installHelp").isVisible(), false);
+    assert.equal(await androidStandalone.locator("body").evaluate((body) =>
+      body.classList.contains("ios-standalone")), false);
+    await androidStandalone.locator("#authPanel").waitFor({ state: "visible" });
+    assert.match(await androidStandalone.locator("#authSummary").innerText(), /Hemskärmsappen/);
+    const androidLayout = await androidStandalone.evaluate(() => ({
+      headingTop: document.querySelector("h1").getBoundingClientRect().top,
+      navigationTop: document.querySelector(".primary-controls").getBoundingClientRect().top,
+      width: document.documentElement.scrollWidth
+    }));
+    assert.ok(androidLayout.headingTop >= 16 &&
+      androidLayout.navigationTop > androidLayout.headingTop &&
+      androidLayout.width <= devices["Pixel 9"].viewport.width,
+    "Android standalone layout must fit below the title without side scrolling");
+    await androidStandalone.locator("#showCodeFormBtn").click();
+    await androidStandalone.locator("#otpForm").waitFor({ state: "visible" });
+    const codeLayout = await androidStandalone.evaluate(() => ({
+      headingBottom: document.querySelector("h1").getBoundingClientRect().bottom,
+      instructionsTop: document.querySelector("#authPanelTitle").getBoundingClientRect().top
+    }));
+    assert.ok(codeLayout.headingBottom < codeLayout.instructionsTop,
+      "Android code form must not overlap the heading");
+    await androidStandalone.locator("#otpEmail").fill("android-member@example.invalid");
+    await androidStandalone.locator("#otpCode").fill("123456");
+    await androidStandalone.locator("#verifyCodeBtn").click();
+    await androidStandalone.waitForFunction(() => Boolean(window.__androidOtpVerify));
+    assert.deepEqual(await androidStandalone.evaluate(() => window.__androidOtpVerify),
+      { email: "android-member@example.invalid", token: "123456", type: "email" });
+    console.log("PASS Android Chrome installability, Pixel layout and standalone UI");
+  } finally {
+    await android?.close();
+    await rm(androidProfile, { recursive: true, force: true });
+  }
 
   // Exercise the actual app controls in a simulated standalone context.
   const installed = await browser.newContext({ viewport: { width: 390, height: 844 },
