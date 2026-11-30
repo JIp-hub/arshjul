@@ -52,6 +52,10 @@ Omprovet från den nya hemskärmsikonen är godkänt för kodformuläret, rubrik
 
 Kvar före familjelansering: fysisk Android-installation och återöppning när en Android-telefon finns tillgänglig, eventuella iPhone-dialogers skärmytor, uppdatering av live-mejlmallen med kod efter separat godkännande samt ett separat beslut om övriga produktionsändringar. Androids installationskrav och layout har passerat i Chrome-testet, men ingen fysisk Android-telefon fanns tillgänglig den 29 november. Inga produktionsändringar eller externa publiceringar har gjorts.
 
+## Databasvarningen den 30 november 2026
+
+Den första begäran om att lägga till ansökningstabellen avböjdes. Skrivskyddad kontroll efteråt bekräftade att tabellen inte finns och att de två befintliga medlemmarna och 22 födelsedagarna är kvar. Inga senare produktionssteg har körts. Säkerhetsvarningen utlöstes av ord i migrationsfilen som även används inne i en ny funktion: `DELETE` tar vid framtida ansökningar endast bort rader i den nya privata tabellen för spamförsök som är äldre än 48 timmar, och `ON CONFLICT DO UPDATE` räknar upp försök för samma IP-hash och timme. Själva migrationen kör inte dessa funktionsrader. Den skapar nya ansökningstabeller och behörigheter samt ersätter två hjälpfunktioner för att kräva bekräftad e-post och tidigare inloggning. De två befintliga medlemmarna uppfyller redan kraven. Ingen SQL-rad tar bort familjer, medlemskap, händelser eller födelsedagar. Ett alternativ utan automatisk rensning skulle behöva ett nytt, testat spam- och lagringsskydd innan det kunde väljas.
+
 ## Efter uttryckligt godkännande
 
 1. Slutför kvarvarande Android- och iPhone-dialogkontroller mot en isolerad testmiljö eller lokalt nät med syntetiska uppgifter.
