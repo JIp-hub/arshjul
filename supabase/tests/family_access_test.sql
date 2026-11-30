@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(17);
 
 insert into auth.users
   (id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -52,5 +52,44 @@ set local role authenticated;
 select is((select count(*) from public.families), 1::bigint, 'verified invitee can read family after sign-in');
 
 reset role;
+select is((select count(*) from private.family_access_attempts), 0::bigint,
+  'new throttle starts without attempts');
+do $$
+begin
+  for i in 1..5 loop
+    if not public.submit_family_access_request(
+      'TEST_FAMILY_CODE_12345', 'Applicant',
+      'applicant' || i || '@example.invalid', repeat('a', 64)) then
+      raise exception 'one of the first five submissions was rejected';
+    end if;
+  end loop;
+end;
+$$;
+select is((select count(*) from private.family_access_attempts), 5::bigint,
+  'five attempts from one IP hash are recorded');
+select ok(not public.submit_family_access_request(
+  'TEST_FAMILY_CODE_12345', 'Applicant', 'six@example.invalid', repeat('a', 64)),
+  'sixth attempt from one IP hash is rejected');
+select is((select count(*) from private.family_access_attempts), 5::bigint,
+  'rejected IP attempt does not grow throttle table');
+do $$
+begin
+  for i in 1..25 loop
+    if not public.submit_family_access_request(
+      'TEST_FAMILY_CODE_12345', 'Applicant',
+      'rotating' || i || '@example.invalid', lpad(to_hex(i), 64, '0')) then
+      raise exception 'family limit rejected attempt % early', i;
+    end if;
+  end loop;
+end;
+$$;
+select is((select count(*) from private.family_access_attempts), 30::bigint,
+  'family-wide limit records at most thirty attempts per hour');
+select ok(not public.submit_family_access_request(
+  'TEST_FAMILY_CODE_12345', 'Applicant', 'thirtyfirst@example.invalid', repeat('b', 64)),
+  'thirty-first family attempt is rejected');
+select is((select count(*) from private.family_access_attempts), 30::bigint,
+  'rejected family attempt does not grow throttle table');
+
 select * from finish();
 rollback;

@@ -34,11 +34,14 @@ using ((select private.is_family_admin(family_id)));
 
 -- A server-only throttle. No raw IP address is retained.
 create table private.family_access_attempts (
+  family_id uuid not null references public.families(id),
   ip_hash text not null,
-  hour_start timestamptz not null,
-  attempts integer not null default 1,
-  primary key (ip_hash, hour_start)
+  attempted_at timestamptz not null default now()
 );
+create index family_access_attempts_recent_idx
+  on private.family_access_attempts (family_id, attempted_at);
+create index family_access_attempts_ip_recent_idx
+  on private.family_access_attempts (family_id, ip_hash, attempted_at);
 alter table private.family_access_attempts enable row level security;
 revoke all on private.family_access_attempts from public, anon, authenticated;
 
@@ -51,9 +54,8 @@ language plpgsql security definer set search_path = ''
 as $$
 declare
   v_family_id uuid;
-  v_attempts integer;
-  v_hour timestamptz := date_trunc('hour', now());
   v_email text := lower(btrim(p_email));
+  v_attempted_at timestamptz;
 begin
   if p_code is null or p_code !~ '^[A-Za-z0-9_-]{16,128}$'
      or p_name is null or char_length(btrim(p_name)) not between 1 and 120
@@ -66,19 +68,23 @@ begin
   select id into v_family_id from public.families where invite_code = p_code;
   if v_family_id is null then return false; end if;
 
-  delete from private.family_access_attempts where hour_start < v_hour - interval '48 hours';
-  insert into private.family_access_attempts (ip_hash, hour_start, attempts)
-  values (p_ip_hash, v_hour, 1)
-  on conflict (ip_hash, hour_start) do update
-    set attempts = private.family_access_attempts.attempts + 1
-  returning attempts into v_attempts;
-  if v_attempts > 5 then return false; end if;
-
-  -- A second limit contains floods from rotating addresses.
-  if (select count(*) from public.family_access_requests
-      where family_id = v_family_id and created_at >= now() - interval '1 hour') >= 30 then
+  -- Serialize submissions to this family so concurrent requests cannot bypass
+  -- either limit. Keep only hashes, never raw addresses.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(v_family_id::text, 0));
+  v_attempted_at := clock_timestamp();
+  if (select count(*) from private.family_access_attempts
+      where family_id = v_family_id and ip_hash = p_ip_hash
+        and attempted_at >= v_attempted_at - interval '1 hour') >= 5 then
     return false;
   end if;
+  -- This also caps requests from rotating addresses and limits stored rows.
+  if (select count(*) from private.family_access_attempts
+      where family_id = v_family_id and attempted_at >= v_attempted_at - interval '1 hour') >= 30 then
+    return false;
+  end if;
+
+  insert into private.family_access_attempts (family_id, ip_hash, attempted_at)
+  values (v_family_id, p_ip_hash, v_attempted_at);
 
   insert into public.family_access_requests
     (family_id, display_name, email, email_normalized)
