@@ -4,7 +4,7 @@
 
 Efter användarens särskilda godkännande applicerades den reviderade migrationen i produktion som `20261130121932_family_access_requests`. Skrivskyddad kontroll direkt efteråt visade en familj, två medlemmar och 22 födelsedagar, samt en ny tom ansökningstabell med RLS. Anonyma besökare kan varken läsa tabellen eller anropa databasfunktionen för ansökan direkt. Inga Edge Functions är driftsatta. Den automatiska godkännandegranskningen avvisade försöket att driftsätta `family-access`, eftersom det senaste uttryckliga godkännandet endast gällde databasändringen. Ingen kringgående åtgärd har gjorts. Auth-mejlmallen och GitHub Pages är ännu inte uppdaterade.
 
-Supabase-kopplingen gav live-migrationen ett nytt versionsnummer. Den lokala filen har ett äldre filnamn; synkronisera migrationshistoriken innan en framtida CLI-baserad `db push` så att den inte försöker skapa ansökningstabellen en gång till. GitHub Pages-arbetsgången kör ingen databasmigration.
+Supabase-kopplingen gav live-migrationen ett nytt versionsnummer. De lokala migrationsfilerna har döpts om för att matcha de fyra versionsnummer som finns i produktion. Innehållet har inte ändrats vid namnbytet. GitHub Pages-arbetsgången kör ingen databasmigration.
 
 ## Kontrollerad nulägesbild (endast läsning)
 
