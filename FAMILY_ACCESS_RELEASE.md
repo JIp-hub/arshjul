@@ -1,5 +1,11 @@
 # Familjeåtkomst: förslag för godkännande
 
+## Läget den 30 november 2026
+
+Efter användarens särskilda godkännande applicerades den reviderade migrationen i produktion som `20261130121932_family_access_requests`. Skrivskyddad kontroll direkt efteråt visade en familj, två medlemmar och 22 födelsedagar, samt en ny tom ansökningstabell med RLS. Anonyma besökare kan varken läsa tabellen eller anropa databasfunktionen för ansökan direkt. Inga Edge Functions är driftsatta. Den automatiska godkännandegranskningen avvisade försöket att driftsätta `family-access`, eftersom det senaste uttryckliga godkännandet endast gällde databasändringen. Ingen kringgående åtgärd har gjorts. Auth-mejlmallen och GitHub Pages är ännu inte uppdaterade.
+
+Supabase-kopplingen gav live-migrationen ett nytt versionsnummer. Den lokala filen har ett äldre filnamn; synkronisera migrationshistoriken innan en framtida CLI-baserad `db push` så att den inte försöker skapa ansökningstabellen en gång till. GitHub Pages-arbetsgången kör ingen databasmigration.
+
 ## Kontrollerad nulägesbild (endast läsning)
 
 - En familj, två medlemmar varav en administratör, 22 födelsedagar.
@@ -50,7 +56,7 @@ Den gamla hemskärmsikonen visade inte testetiketten och hämtade inte den uppda
 
 Omprovet från den nya hemskärmsikonen är godkänt för kodformuläret, rubrikens placering, navigeringen, inloggning med syntetisk medlem och återöppning efter att appen stängts helt i appväxlaren. Testetiketten syntes. Sessionen, kalenderposterna och korrekt layout fanns kvar efter återöppning. Den lokala familjen innehåller tre syntetiska medlemmar, två födelsedagar (februari och maj) och två andra testhändelser (december), vilket motsvarade det som visades på iPhone. Inga riktiga familjeuppgifter eller privata e-postadresser finns i testkontona.
 
-Kvar före familjelansering: fysisk Android-installation och återöppning när en Android-telefon finns tillgänglig, eventuella iPhone-dialogers skärmytor, uppdatering av live-mejlmallen med kod efter separat godkännande samt ett separat beslut om övriga produktionsändringar. Androids installationskrav och layout har passerat i Chrome-testet, men ingen fysisk Android-telefon fanns tillgänglig den 29 november. Inga produktionsändringar eller externa publiceringar har gjorts.
+Kvar före familjelansering: fysisk Android-installation och återöppning när en Android-telefon finns tillgänglig, eventuella iPhone-dialogers skärmytor, uppdatering av live-mejlmallen med kod efter separat godkännande samt ett separat beslut om övriga produktionsändringar. Androids installationskrav och layout har passerat i Chrome-testet, men ingen fysisk Android-telefon fanns tillgänglig den 29 november. Vid detta testtillfälle hade inga produktionsändringar eller externa publiceringar gjorts.
 
 ## Databasvarningen den 30 november 2026
 
@@ -65,7 +71,7 @@ Migrationen skapar fortfarande nya ansökningstabeller och behörigheter samt er
 ## Efter uttryckligt godkännande
 
 1. Slutför kvarvarande Android- och iPhone-dialogkontroller mot en isolerad testmiljö eller lokalt nät med syntetiska uppgifter.
-2. Efter separat godkännande för live-ändringar: applicera migrationen, distribuera funktionen och ersätt live-mallen för Magic Link/OTP med den lokalt testade `supabase/templates/magic_link.html`, som innehåller både länk och kod. Låt öppen registrering vara avstängd.
+2. Migrationen är applicerad. Efter separat godkännande för återstående live-ändringar: distribuera funktionen och ersätt live-mallen för Magic Link/OTP med den lokalt testade `supabase/templates/magic_link.html`, som innehåller både länk och kod. Låt öppen registrering vara avstängd.
 3. Slå samman arbetsgrenen med `main` så att GitHub Pages får den riktiga appen utan testetikett. Gör ett syntetiskt sluttest av ansökan, godkännande, mejlkod, installerad app och befintlig familjedata innan administratören kopierar familjelänken till Messenger.
 
 Rollback för webbgränssnittet är återgång av GitHub Pages-commit. Databasmigrationen är additiv; den lämnar befintliga familjedata orörda. Ta bort funktionen eller stoppa den publika länken vid ett problem. Återställ inte medlemskap eller födelsedagar som del av rollback.
