@@ -1028,6 +1028,8 @@ const App = {
      0. STATE
   ========================= */
   currentYear: new Date().getFullYear(),
+  currentMonth: new Date().getMonth(),
+  _calendarTimer: null,
   selectedYear: null,
   _isPreparingPrint: false,
   _dialogReturnFocus: null,
@@ -2478,24 +2480,76 @@ applyAdminMode() {
   return btn;
 },
 
-  initYearSelect() {
+  populateYearOptions() {
     const yearSelect = this.dom.yearSelect;
     if (!yearSelect) return;
 
     const startYear = this.currentYear - 10;
     const endYear = this.currentYear + 10;
+    const selected = Number.isFinite(this.selectedYear) ? this.selectedYear : this.currentYear;
+    const years = [];
+    for (let year = startYear; year <= endYear; year++) years.push(year);
+    // Preserve an intentionally selected year even after a long suspension.
+    if (!years.includes(selected)) years.push(selected);
+    years.sort((a, b) => a - b);
 
     yearSelect.innerHTML = "";
 
-    for (let y = startYear; y <= endYear; y++) {
+    for (const y of years) {
       const opt = document.createElement("option");
       opt.value = String(y);
       opt.textContent = String(y);
       yearSelect.appendChild(opt);
     }
 
-    yearSelect.value = String(this.currentYear);
+    yearSelect.value = String(selected);
+  },
+
+  syncCalendarDate(now = new Date()) {
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    if (!Number.isFinite(year) || !Number.isFinite(month) || this._isPreparingPrint) return false;
+    if (year === this.currentYear && month === this.currentMonth) return false;
+
+    const followYear = !Number.isFinite(this.selectedYear) || this.selectedYear === this.currentYear;
+    const followMonth = followYear && this.selectedWheelMonth === this.currentMonth;
+    const yearChanged = year !== this.currentYear;
+
+    this.currentYear = year;
+    this.currentMonth = month;
+    if (followYear) this.selectedYear = year;
+    if (followMonth) this.selectedWheelMonth = month;
+    if (yearChanged) this.populateYearOptions();
+    this.refreshViews();
+    return true;
+  },
+
+  stopCalendarCheck() {
+    window.clearTimeout(this._calendarTimer);
+    this._calendarTimer = null;
+  },
+
+  scheduleCalendarCheck() {
+    this.stopCalendarCheck();
+    if (document.visibilityState === "hidden") return;
+
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    // Check at local midnight, with a one-minute fallback for clock changes.
+    const delay = Math.min(60000, Math.max(250, midnight.getTime() - now.getTime() + 50));
+    this._calendarTimer = window.setTimeout(() => {
+      this._calendarTimer = null;
+      this.syncCalendarDate();
+      this.scheduleCalendarCheck();
+    }, delay);
+  },
+
+  initYearSelect() {
+    const yearSelect = this.dom.yearSelect;
+    if (!yearSelect) return;
+
     this.selectedYear = this.currentYear;
+    this.populateYearOptions();
 
     yearSelect.addEventListener("change", () => {
       this.selectedYear = parseInt(yearSelect.value, 10);
@@ -2714,7 +2768,7 @@ applyAdminMode() {
       group.setAttribute("tabindex", "0");
       group.setAttribute("aria-pressed", String(index === this.selectedWheelMonth));
       group.setAttribute("aria-label", this.describeWheelMonth(monthKey, events));
-      if (index === new Date().getMonth()) group.setAttribute("aria-current", "date");
+      if (index === this.currentMonth) group.setAttribute("aria-current", "date");
       group.style.setProperty("--sector-fill", colors[index]);
 
       const path = document.createElementNS(namespace, "path");
@@ -2722,7 +2776,7 @@ applyAdminMode() {
       path.setAttribute("d", this.wheelSectorPath(index));
       group.appendChild(path);
 
-      if (index === new Date().getMonth()) {
+      if (index === this.currentMonth) {
         const currentRing = document.createElementNS(namespace, "path");
         currentRing.classList.add("wheel-current-ring");
         currentRing.setAttribute("d", this.wheelSectorPath(index));
@@ -3261,6 +3315,7 @@ applyAdminMode() {
   },
 
   resetYearToCurrent() {
+    this.syncCalendarDate();
     const { yearSelect } = this.dom;
     if (!yearSelect) return;
 
@@ -3844,9 +3899,23 @@ deleteUserEventById(id) {
     this._installPrompt = null;
     this.updateInstallUI();
   });
-  window.addEventListener("pageshow", () => this.correctUnsafeTopOnResume());
+  const resumeCalendar = () => {
+    this.syncCalendarDate();
+    this.scheduleCalendarCheck();
+  };
+  window.addEventListener("pageshow", () => {
+    this.correctUnsafeTopOnResume();
+    resumeCalendar();
+  });
+  window.addEventListener("focus", resumeCalendar);
+  window.addEventListener("pagehide", () => this.stopCalendarCheck());
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") this.correctUnsafeTopOnResume();
+    if (document.visibilityState === "visible") {
+      this.correctUnsafeTopOnResume();
+      resumeCalendar();
+    } else {
+      this.stopCalendarCheck();
+    }
   });
 
   this.dom.accessApplyForm?.addEventListener("submit", async (event) => {
@@ -3921,6 +3990,7 @@ deleteUserEventById(id) {
 
   window.addEventListener("afterprint", () => {
     this.resetPrintFlags();
+    resumeCalendar();
   });
 
   if (printBtn) {
@@ -4012,7 +4082,8 @@ deleteUserEventById(id) {
     this.initYearSelect();
     this.setPrimaryView("wheel");
     await this.initializeBackend();
-    this.refreshViews();
+    if (!this.syncCalendarDate()) this.refreshViews();
+    this.scheduleCalendarCheck();
     this.setOverviewButtonLabel();
     this.updateAuthorizationUI();
   }
